@@ -34,5 +34,8 @@ TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
 # Recovery
 TARGET_RECOVERY_UI_MARGIN_HEIGHT := 103
 
+# OnePlus Parts sepolicy
+BOARD_VENDOR_SEPOLICY_DIRS += hardware/oplus/sepolicy/qti/DeviceSettings/vendor
+
 # Include the proprietary files BoardConfig.
 include vendor/oneplus/giuliac/BoardConfigVendor.mk

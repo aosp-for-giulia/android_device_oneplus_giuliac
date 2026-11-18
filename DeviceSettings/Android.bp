@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+
+android_app {
+    name: "OnePlusSettings",
+    defaults: ["platform_app_defaults"],
+    srcs: [
+        "src/**/*.java",
+        "src/**/*.kt",
+    ],
+    certificate: "platform",
+    platform_apis: true,
+    system_ext_specific: true,
+    required: ["init.oneplus-settings.rc"],
+
+    static_libs: [
+        "androidx.activity_activity-compose",
+        "androidx.compose.animation_animation",
+        "androidx.compose.animation_animation-core",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core",
+        "androidx.lifecycle_lifecycle-runtime-compose",
+        "kotlinx-coroutines-android",
+        "kotlinx-coroutines-core",
+    ],
+}
+
+prebuilt_etc {
+    name: "init.oneplus-settings.rc",
+    src: "init.oneplus-settings.rc",
+    sub_dir: "init",
+    vendor: true,
+}

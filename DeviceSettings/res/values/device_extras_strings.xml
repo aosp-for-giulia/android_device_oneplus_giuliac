@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="extras_battery_temperature">Battery temperature</string>
+    <string name="extras_temperature_value">%1$.1f°C</string>
+    <string name="extras_thermal_title">Thermal limiter</string>
+    <string name="extras_thermal_summary">Cap CPU and GPU frequencies in selected apps as the battery warms up</string>
+    <string name="extras_thermal_apps">Per-app thermal limits</string>
+    <string name="extras_thresholds_title">Temperature thresholds</string>
+    <string name="extras_warm">Warm threshold</string>
+    <string name="extras_high">High threshold</string>
+    <string name="extras_critical">Critical threshold</string>
+    <string name="extras_threshold_celsius">%1$d°C</string>
+    <string name="extras_reset_thresholds">Reset thresholds</string>
+    <string name="extras_reset_thresholds_summary">Restore 40°C / 43°C / 45°C defaults</string>
+    <string name="extras_search_apps">Search apps</string>
+    <string name="extras_loading_apps">Loading apps…</string>
+    <string name="extras_no_app_matches">No matching apps</string>
+    <plurals name="extras_apps_selected">
+        <item quantity="one">%1$d app limited</item>
+        <item quantity="other">%1$d apps limited</item>
+    </plurals>
+    <string name="extras_charging_title">Charging limiter</string>
+    <string name="extras_charging_summary">Reduce wired charging current as the battery warms up</string>
+    <string name="extras_charging_profile">Charging profile</string>
+    <string name="extras_charging_profile_temperature">Limits current from %1$d°C</string>
+    <string name="extras_usb_input_power">USB input power</string>
+    <string name="extras_usb_idle">No wired connection</string>
+    <string name="extras_power_watts">%1$.1f W</string>
+    <string name="extras_charging_slow">Slow</string>
+    <string name="extras_charging_mid">Medium</string>
+    <string name="extras_charging_balanced">Balanced</string>
+    <string name="extras_charging_fast">Fast</string>
+    <string name="extras_charging_ramp_title">Multi-step temperature ramp</string>
+    <string name="extras_charging_ramp_summary">Step down charging speed in stages as the battery warms up instead of using one fixed limit</string>
+    <string name="extras_charging_ramp_thresholds_title">Ramp temperature steps</string>
+    <string name="extras_charging_ramp_light">Light limit</string>
+    <string name="extras_charging_ramp_light_summary">Applies the gentlest speed limit</string>
+    <string name="extras_charging_ramp_mid">Medium limit</string>
+    <string name="extras_charging_ramp_mid_summary">Applies the medium speed limit</string>
+    <string name="extras_charging_ramp_slow">Strongest limit</string>
+    <string name="extras_charging_ramp_slow_summary">Applies the slowest speed limit</string>
+    <string name="extras_charging_reset_thresholds_summary">Restore 35°C / 39°C / 43°C defaults</string>
+    <string name="extras_charging_limit_light">Light speed limit active</string>
+    <string name="extras_charging_limit_mid">Medium speed limit active</string>
+    <string name="extras_charging_limit_slow">Strongest speed limit active</string>
+    <string name="extras_charging_pause_title">Thermal charging pause</string>
+    <string name="extras_charging_paused">Thermal pause active</string>
+    <string name="extras_charging_pause_summary">Pauses at 48°C and resumes below 46°C</string>
+    <string name="extras_otg_title">USB OTG</string>
+    <string name="extras_otg_summary">Enable USB host mode for connected accessories</string>
+    <string name="extras_otg_active_summary">USB host mode active for connected accessories</string>
+</resources>
