@@ -70,7 +70,8 @@ import org.lineageos.settings.oneplus.ui.theme.ExpressiveTheme
 internal enum class PartsPage(val depth: Int = 1) {
     MAIN_PAGER(0),
     GAME(1),
-    THERMAL_APPS(1);
+    THERMAL_APPS(1),
+    AUTO_BRIGHTNESS(1);
 
     val parent: PartsPage?
         get() = if (this == MAIN_PAGER) null else MAIN_PAGER
@@ -183,6 +184,7 @@ class DeviceSettingsActivity : ComponentActivity() {
                                     )
                                     PartsPage.GAME -> GameModeScreen(active, back)
                                     PartsPage.THERMAL_APPS -> ThermalAppsScreen(active, back)
+                                    PartsPage.AUTO_BRIGHTNESS -> AutoBrightnessScreen(active, back)
                                 }
                             }
                         }
@@ -269,6 +271,7 @@ private fun MainPagerScreen(
                     PartsSection.DISPLAY -> DisplayScreen(
                         active = pageActive,
                         bottomPadding = toolbarBottomPadding,
+                        onOpenAutoBrightness = { onNavigatePage(PartsPage.AUTO_BRIGHTNESS) },
                     )
                     PartsSection.UTILITIES -> PartsUtilitiesScreen(
                         active = pageActive,

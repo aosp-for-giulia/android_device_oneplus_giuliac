@@ -57,11 +57,17 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
+private data class DisplayAutoBrightnessState(
+    val enabled: Boolean = false,
+    val level: Float? = null,
+)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun DisplayScreen(
     active: Boolean,
     bottomPadding: Dp,
+    onOpenAutoBrightness: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = rememberPartsHaptics()
@@ -70,6 +76,18 @@ internal fun DisplayScreen(
     val dcDimming = liveSnapshot<Boolean?>(
         null, intervalMs = null, refreshKey = dcRevision, active = active, read = DcDimming::getEnabled,
     )
+    val abState = liveSnapshot(
+        initial = DisplayAutoBrightnessState(),
+        intervalMs = 2_000,
+        active = active,
+    ) {
+        DisplayAutoBrightnessState(
+            enabled = AutoBrightness.isEnabled(context),
+            level = AutoBrightness.currentLevel(context),
+        )
+    }
+    val autoBrightnessOn = abState.enabled
+    val brightnessLevel = abState.level
     var level by remember { mutableIntStateOf(Saturation.getSaved(context)) }
     var draft by remember { mutableIntStateOf(level) }
     val images = remember {
@@ -86,6 +104,11 @@ internal fun DisplayScreen(
             Saturation.set(context, target)
         }, onFailure = { draft = level }) { level = target }
     }
+
+    val abBadge = if (autoBrightnessOn) {
+        brightnessLevel?.let { stringResource(R.string.parts_percent, (it * 100f).roundToInt()) }
+            ?: stringResource(R.string.parts_active_badge)
+    } else null
 
     PartsPageScaffold(
         title = R.string.parts_display_labs_title,
@@ -104,6 +127,23 @@ internal fun DisplayScreen(
                 title = stringResource(R.string.parts_display_labs_title),
                 subtitle = stringResource(R.string.parts_display_subtitle),
             )
+
+            PartsSectionCard(
+                title = stringResource(R.string.ab_title),
+                icon = Icons.Rounded.BrightnessAuto,
+            ) {
+                PartsNavRow(
+                    title = stringResource(R.string.ab_title),
+                    summary = stringResource(
+                        if (autoBrightnessOn) R.string.ab_entry_on_without_level
+                        else R.string.ab_entry_summary_off,
+                    ),
+                    index = 0,
+                    count = 1,
+                    badge = abBadge,
+                    onClick = onOpenAutoBrightness,
+                )
+            }
 
             PartsSectionCard(
                 title = stringResource(R.string.saturation_title),
@@ -244,6 +284,28 @@ internal fun DisplayScreen(
     }
 }
 
+private const val AOD_LIGHT_MODE = "persist.sys.oplus.aod_light_mode"
+private val aodModes = listOf("auto", "low", "high")
+
+internal object PulseBrightness {
+    // SystemUI maps 1..255 to 0..1. Round the 90% ceiling down to reserve the full 10%.
+    private const val MAX_LEVEL = 1 + 254 * 90 / 100
+
+    // Show the minimum for an unset level without overriding SystemUI's doze fallback.
+    fun percent(level: Int): Int =
+        ((level - 1) * 100f / (MAX_LEVEL - 1)).roundToInt().coerceIn(1, 100)
+
+    fun level(percent: Int): Int =
+        1 + (percent.coerceIn(1, 100) * (MAX_LEVEL - 1) / 100f).roundToInt()
+
+    @JvmStatic
+    fun capSavedLevel(resolver: ContentResolver) {
+        if (Settings.System.getInt(resolver, Settings.System.PULSE_BRIGHTNESS, 0) > MAX_LEVEL) {
+            Settings.System.putInt(resolver, Settings.System.PULSE_BRIGHTNESS, MAX_LEVEL)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ScreenOffBrightnessControls(
@@ -251,10 +313,80 @@ private fun ScreenOffBrightnessControls(
     dcDimming: Boolean?,
     onDcDimmingChange: (Boolean) -> Unit,
 ) {
+    val resolver = LocalContext.current.contentResolver
+    val aodLabels = stringArrayResource(R.array.aod_light_modes)
+    var aodIndex by remember { mutableIntStateOf(0) }
+    var pulseSaved by remember { mutableIntStateOf(1) }
+    var pulseDraft by remember { mutableIntStateOf(pulseSaved) }
+
+    LifecycleResumeEffect(Unit) {
+        val mode = SystemProperties.get(AOD_LIGHT_MODE, "auto")
+        aodIndex = aodModes.indexOf(mode).coerceAtLeast(0)
+        val brightness = Settings.System.getInt(resolver, Settings.System.PULSE_BRIGHTNESS, 0)
+        pulseSaved = PulseBrightness.percent(brightness)
+        pulseDraft = pulseSaved
+        onPauseOrDispose {}
+    }
+
+    val pulseLabel = stringResource(R.string.parts_percent, pulseDraft)
+
     PartsSectionCard(
-        title = stringResource(R.string.dc_dimming_title),
-        icon = Icons.Rounded.Tune,
+        title = stringResource(R.string.parts_ambient_flicker_title),
+        subtitle = stringResource(R.string.parts_ambient_flicker_subtitle),
+        icon = Icons.Rounded.BrightnessMedium,
     ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = groupedCardShape(first = true, last = false),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.aod_brightness_title),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                )
+                PartsInlineSelector(
+                    options = aodModes.indices.map { it to aodLabels[it] },
+                    selected = aodIndex,
+                    enabled = !action.busy,
+                ) { target ->
+                    val previous = aodIndex
+                    aodIndex = target
+                    action.submit({
+                        SystemProperties.set(AOD_LIGHT_MODE, aodModes[target])
+                        SystemProperties.get(AOD_LIGHT_MODE) == aodModes[target]
+                    }, onFailure = { aodIndex = previous })
+                }
+            }
+        }
+
+        PartsSliderRow(
+            title = stringResource(R.string.ambient_pulse_brightness_title),
+            value = pulseDraft.toFloat(),
+            displayValue = pulseLabel,
+            valueRange = 1f..100f,
+            enabled = !action.busy,
+            shape = groupedCardShape(first = false, last = false),
+            onValueChange = { pulseDraft = it.roundToInt() },
+            onValueChangeFinished = {
+                val target = pulseDraft
+                if (target != pulseSaved) {
+                    action.submit({
+                        val brightness = PulseBrightness.level(target)
+                        Settings.System.putInt(resolver, Settings.System.PULSE_BRIGHTNESS, brightness)
+                    }, onFailure = { pulseDraft = pulseSaved }) {
+                        pulseSaved = target
+                        pulseDraft = target
+                    }
+                }
+            },
+        )
+
         PartsSwitchRow(
             title = stringResource(R.string.dc_dimming_title),
             summary = stringResource(
@@ -262,8 +394,8 @@ private fun ScreenOffBrightnessControls(
             ),
             checked = dcDimming == true,
             enabled = dcDimming != null && !action.busy,
-            index = 0,
-            count = 1,
+            index = 2,
+            count = 3,
             icon = Icons.Rounded.Tune,
             onChange = onDcDimmingChange,
         )

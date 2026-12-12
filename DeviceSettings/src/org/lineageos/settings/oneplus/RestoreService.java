@@ -93,6 +93,8 @@ public class RestoreService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         KernelTuning.WORKER.execute(() -> {
             Saturation.restore(this);
+            PulseBrightness.capSavedLevel(getContentResolver());
+            AutoBrightness.restore(this);
         });
         if (!mKernelPending && (intent == null
                 ? SystemProperties.getBoolean("sys.boot_completed", false)

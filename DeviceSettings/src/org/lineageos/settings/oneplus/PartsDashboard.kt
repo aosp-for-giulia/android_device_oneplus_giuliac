@@ -98,6 +98,8 @@ private data class HomeHardwareSnapshot(
     val chargingSupported: Boolean = false,
     val chargingEnabled: Boolean = false,
     val chargingWatts: Double? = null,
+    val autoBrightnessOn: Boolean = false,
+    val brightnessLevel: Float? = null,
 )
 
 private fun readHomeSnapshot(context: Context): HomeHardwareSnapshot {
@@ -145,6 +147,8 @@ private fun readHomeSnapshot(context: Context): HomeHardwareSnapshot {
         chargingSupported = DeviceExtras.chargingSupported(),
         chargingEnabled = extrasPrefs.getBoolean(DeviceExtras.CHARGING_ENABLED, false),
         chargingWatts = DeviceExtras.usbInputWatts(battery),
+        autoBrightnessOn = AutoBrightness.isEnabled(context),
+        brightnessLevel = AutoBrightness.currentLevel(context),
     )
 }
 
@@ -266,6 +270,8 @@ internal fun PartsHomeScreen(
             }
 
             item(key = "features_modes") {
+                val autoBrightnessOn = snapshot.autoBrightnessOn
+                val brightnessLevel = snapshot.brightnessLevel
                 val thermalBadge = stringResource(
                     thermalStatusLabelRes(snapshot.thermalStatus, fallback = R.string.thermal_none),
                 )
@@ -276,13 +282,18 @@ internal fun PartsHomeScreen(
                         snapshot.thermalAppCount,
                     )
                 } else null
+                val abBadge = if (autoBrightnessOn) {
+                    brightnessLevel?.let { stringResource(R.string.parts_percent, (it * 100f).roundToInt()) }
+                        ?: stringResource(R.string.parts_active_badge)
+                } else null
+
                 PartsSectionCard(
                     title = stringResource(R.string.parts_features_modes_title),
                     subtitle = stringResource(R.string.parts_features_modes_subtitle),
                     icon = Icons.Rounded.Apps,
                 ) {
                     val showThermalApps = snapshot.thermalSupported && snapshot.thermalEnabled
-                    val rowCount = if (showThermalApps) 2 else 1
+                    val rowCount = if (showThermalApps) 3 else 2
                     PartsNavRow(
                         title = stringResource(R.string.game_mode_title),
                         summary = stringResource(R.string.parts_game_mode_summary),
@@ -303,6 +314,21 @@ internal fun PartsHomeScreen(
                             onClick = { onNavigatePage(PartsPage.THERMAL_APPS) },
                         )
                     }
+                    PartsNavRow(
+                        title = stringResource(R.string.ab_title),
+                        summary = if (autoBrightnessOn) {
+                            brightnessLevel?.let {
+                                stringResource(R.string.ab_entry_summary_on, (it * 100f).roundToInt())
+                            } ?: stringResource(R.string.ab_entry_on_without_level)
+                        } else {
+                            stringResource(R.string.ab_entry_summary_off)
+                        },
+                        index = rowCount - 1,
+                        count = rowCount,
+                        icon = Icons.Rounded.BrightnessAuto,
+                        badge = abBadge,
+                        onClick = { onNavigatePage(PartsPage.AUTO_BRIGHTNESS) },
+                    )
                 }
             }
         }

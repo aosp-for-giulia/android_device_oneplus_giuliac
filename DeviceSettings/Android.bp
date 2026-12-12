@@ -13,6 +13,7 @@ android_app {
     required: ["init.oneplus-settings.rc"],
 
     static_libs: [
+        "SettingsLibDisplayUtils",
         "androidx.activity_activity-compose",
         "androidx.compose.animation_animation",
         "androidx.compose.animation_animation-core",
