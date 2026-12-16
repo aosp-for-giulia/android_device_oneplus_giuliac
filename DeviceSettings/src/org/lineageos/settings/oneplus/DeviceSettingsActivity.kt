@@ -213,7 +213,7 @@ class DeviceSettingsActivity : ComponentActivity() {
         return when (component?.className) {
             SaturationTileService::class.java.name -> PartsSection.DISPLAY
             ThermalLimiterTileService::class.java.name -> PartsSection.PERFORMANCE
-            OtgTileService::class.java.name -> PartsSection.UTILITIES
+            OtgTileService::class.java.name, EarbudTileService::class.java.name -> PartsSection.UTILITIES
             OnePlusPartsTileService::class.java.name -> PartsSection.HOME
             else -> null
         }

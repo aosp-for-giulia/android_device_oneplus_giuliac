@@ -465,3 +465,50 @@ private fun HeroTelemetryChip(
         }
     }
 }
+
+@Composable
+internal fun ConnectivitySection(melody: MelodySnapshot?) {
+    val context = LocalContext.current
+    val initialMelodyAvailable = remember(context) { resolveMelodyActivity(context) != null }
+    val melodyAvailable = melody?.melodyAvailable ?: initialMelodyAvailable
+    val earbuds = melody?.earbuds.orEmpty()
+    val tileRows = if (melodyAvailable) 1 else 0
+    val totalRows = earbuds.size + tileRows
+    if (totalRows == 0) return
+    PartsSectionCard(
+        title = stringResource(R.string.parts_connectivity_title),
+        subtitle = stringResource(R.string.parts_connectivity_subtitle),
+        icon = Icons.Rounded.Devices,
+    ) {
+        AnimatedVisibility(
+            visible = earbuds.isNotEmpty(),
+            enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                earbuds.forEachIndexed { index, device ->
+                    EarbudSettingsRow(device, index, totalRows)
+                }
+            }
+        }
+        if (melodyAvailable) {
+            PartsNavRow(
+                title = stringResource(R.string.earbud_tile_add),
+                summary = stringResource(R.string.earbud_tile_add_summary),
+                index = earbuds.size,
+                count = totalRows,
+                iconDrawable = R.drawable.ic_earbuds,
+                onClick = {
+                    requestAddQuickSettingsTile(
+                        context = context,
+                        serviceClass = EarbudTileService::class.java,
+                        labelRes = R.string.parts_earbud_settings,
+                        iconRes = R.drawable.ic_earbuds,
+                    )
+                },
+            )
+        }
+    }
+}

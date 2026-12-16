@@ -33,6 +33,7 @@ internal fun PartsUtilitiesScreen(
         refreshKey = revision,
         active = active,
     ) { DeviceExtras.otgEnabled() }
+    val melody = rememberMelodySnapshot(active)
     var showTitle by remember { mutableStateOf(false) }
     var scrolled by remember { mutableStateOf(false) }
 
@@ -78,6 +79,8 @@ internal fun PartsUtilitiesScreen(
                     action.submit({ DeviceExtras.setOtg(context, enabled) }) { revision++ }
                 }
             }
+
+            ConnectivitySection(melody = melody)
 
             ClearSpeakerSection(active = active)
         }

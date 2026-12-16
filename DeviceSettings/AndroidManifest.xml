@@ -5,6 +5,7 @@
     android:sharedUserId="android.uid.system">
 
     <uses-permission android:name="android.permission.ACCESS_SURFACE_FLINGER" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.CONFIGURE_DISPLAY_BRIGHTNESS" />
     <uses-permission android:name="android.permission.CONTROL_DISPLAY_BRIGHTNESS" />
     <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" />
@@ -15,6 +16,7 @@
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
 
     <queries>
+        <package android:name="com.oplus.melody" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -55,6 +57,14 @@
                 android:value="primary_profile_only" />
         </activity>
 
+        <activity
+            android:name=".EarbudPickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.OnePlusParts.Translucent" />
+
         <service
             android:name=".OnePlusPartsTileService"
             android:exported="true"
@@ -93,6 +103,17 @@
             android:exported="true"
             android:icon="@drawable/ic_saturation_tile"
             android:label="@string/saturation_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".EarbudTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_earbuds"
+            android:label="@string/parts_earbud_settings"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
