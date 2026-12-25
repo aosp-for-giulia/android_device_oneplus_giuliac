@@ -275,6 +275,42 @@ final class KernelTuning {
         return cpu > 0 && cpu < 8 && setControl(context, core(cpu), online ? "1" : "0");
     }
 
+    static int normalDisabledCoreMask(Context context) {
+        SharedPreferences prefs = prefs(context);
+        int mask = 0;
+        for (int cpu = 1; cpu < 8; cpu++) {
+            Control control = core(cpu);
+            String value = override(prefs, control);
+            if (value == null) value = baseline(prefs, control);
+            if ("0".equals(value)) mask |= 1 << cpu;
+        }
+        return mask;
+    }
+
+    // Applies optional per-app offline cores on top of the normal Core Control state.
+    static boolean applyCoreStates(Context context, int disabledMask) {
+        if (!prepare(context)) return false;
+        boolean changed = true;
+        for (int cpu = 1; cpu < 8; cpu++) {
+            if ((disabledMask & (1 << cpu)) != 0) continue;
+            Control control = core(cpu);
+            if (!"1".equals(control.read())) changed &= control.set("1");
+        }
+        for (int cpu = 7; cpu >= 1; cpu--) {
+            if ((disabledMask & (1 << cpu)) == 0) continue;
+            Control control = core(cpu);
+            if (!"0".equals(control.read())) changed &= control.set("0");
+        }
+        for (int cpu = 1; cpu < 8; cpu++) {
+            String expected = (disabledMask & (1 << cpu)) != 0 ? "0" : "1";
+            if (!expected.equals(core(cpu).read())) {
+                Log.w(TAG, "Cannot set CPU" + cpu + " online state to " + expected);
+                changed = false;
+            }
+        }
+        return changed;
+    }
+
     private static boolean setControl(Context context, Control control, String value) {
         if (!prepare(context)) {
             return false;

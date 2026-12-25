@@ -70,7 +70,7 @@ private val clusterCores = listOf(0..1, 2..4, 5..6, 7..7)
 private data class CoreState(val online: Boolean?, val writable: Boolean)
 
 @Composable
-internal fun CoreControlContent(active: Boolean) {
+internal fun CoreControlContent(active: Boolean, onOpenProfiles: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val action = rememberHardwareAction()
     val cores = liveSnapshot(emptyList(), active = active) {
@@ -97,6 +97,20 @@ internal fun CoreControlContent(active: Boolean) {
             icon = R.drawable.ic_cpu,
             summary = stringResource(R.string.core_control_summary),
         )
+
+        PartsSectionCard(
+            title = stringResource(R.string.core_control_profiles_title),
+            icon = Icons.Rounded.Apps,
+        ) {
+            PartsNavRow(
+                title = stringResource(R.string.core_control_profiles_title),
+                summary = stringResource(R.string.core_control_profiles_summary),
+                index = 0,
+                count = 1,
+                icon = Icons.Rounded.Memory,
+                onClick = onOpenProfiles,
+            )
+        }
 
         clusterCores.forEachIndexed { index, cluster ->
             val clusterList = cluster.toList()
@@ -127,6 +141,466 @@ internal fun CoreControlContent(active: Boolean) {
 
         RestoreCard(context, KernelTuning.Group.CORE, ready, action)
     }
+}
+
+private data class CoreProfilesState(
+    val enabled: Boolean = true,
+    val profiles: Map<String, Int> = emptyMap(),
+)
+
+private enum class CoreProfilePreset(val mask: Int, val label: Int) {
+    ALL(0, R.string.core_profile_preset_all),
+    NO_PRIME(1 shl 7, R.string.core_profile_preset_no_prime),
+    EFFICIENCY((1 shl 5) or (1 shl 6) or (1 shl 7), R.string.core_profile_preset_efficiency),
+    EXTREME_SAVER(
+        (1 shl 2) or (1 shl 3) or (1 shl 4) or (1 shl 5) or (1 shl 6) or (1 shl 7),
+        R.string.core_profile_preset_extreme_saver,
+    ),
+}
+
+private fun presetFor(mask: Int): CoreProfilePreset? =
+    CoreProfilePreset.entries.firstOrNull { it.mask == mask }
+
+private fun coreList(mask: Int): String =
+    (1..7).filter { (mask and (1 shl it)) != 0 }.joinToString(", ") { it.toString() }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun CoreProfilesScreen(active: Boolean, onBack: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val prefs = remember(context) { CoreProfiles.prefs(context) }
+    val action = rememberHardwareAction()
+    var query by rememberSaveable { mutableStateOf("") }
+    var revision by remember { mutableIntStateOf(0) }
+    var appsRevision by rememberSaveable { mutableIntStateOf(0) }
+    val ready = liveSnapshot(false, active = active) { KernelTuning.prepare(context) }
+    val state = liveSnapshot<CoreProfilesState?>(null, intervalMs = null, refreshKey = revision, active = active) {
+        CoreProfilesState(CoreProfiles.isEnabled(prefs), CoreProfiles.profiles(prefs))
+    }
+    val currentState = state ?: CoreProfilesState()
+    val appsResult = liveSnapshot<Result<List<LaunchableApp>>?>(
+        null, intervalMs = null, refreshKey = appsRevision, active = active,
+    ) {
+        try {
+            Result.success(installedApps(context))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            Log.w("OnePlusParts", "Cannot load installed apps", e)
+            Result.failure(e)
+        }
+    }
+    val apps = appsResult?.getOrNull()
+    val pinnedConfigured = remember(state != null && apps != null) {
+        if (state != null && apps != null) state.profiles.keys.toSet() else null
+    }
+    val configuredCount = remember(apps, currentState.profiles) {
+        apps?.count { (currentState.profiles[it.packageName] ?: 0) != 0 } ?: currentState.profiles.size
+    }
+    val matching = remember(apps, query) {
+        val list = apps.orEmpty()
+        if (query.isBlank()) list
+        else list.filter {
+            it.label.contains(query, ignoreCase = true) ||
+                it.packageName.contains(query, ignoreCase = true)
+        }
+    }
+    val listState = rememberLazyListState()
+
+    PartsScaffold(
+        title = R.string.core_control_profiles_title,
+        onBack = onBack,
+        listState = listState,
+        forceTitle = appsResult == null || appsResult.isFailure,
+    ) { padding ->
+        PartsList(padding, listState) {
+            item(key = "heading") {
+                Column(
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    PartsPageHeading(
+                        title = stringResource(R.string.core_control_profiles_title),
+                        subtitle = stringResource(R.string.core_profiles_enable_summary),
+                        badgeText = pluralStringResource(
+                            R.plurals.core_profiles_configured,
+                            configuredCount,
+                            configuredCount,
+                        ),
+                        badgeIcon = Icons.Rounded.Memory,
+                    )
+                    LiveCoreProfilesBanner(active, ready, currentState.enabled, configuredCount)
+                    MasterSwitchCard(
+                        title = stringResource(R.string.core_control_profiles_title),
+                        summary = stringResource(R.string.core_profiles_enable_summary),
+                        icon = R.drawable.ic_cpu,
+                        checked = currentState.enabled,
+                        enabled = ready && !action.busy,
+                    ) { enabled ->
+                        action.submit({ CoreProfiles.setEnabled(context, enabled) }) { revision++ }
+                    }
+                    CoreProfileDescriptions()
+                    if (!apps.isNullOrEmpty()) {
+                        PartsSearchBar(query, { query = it }, R.string.core_profile_search_apps)
+                    }
+                }
+            }
+
+            if (appsResult == null || (appsResult.isSuccess && state == null)) {
+                item(key = "loading") {
+                    PartsLoadingState(stringResource(R.string.core_profile_loading_apps))
+                }
+            } else if (appsResult.isFailure) {
+                item(key = "error") {
+                    PartsErrorState(
+                        message = stringResource(R.string.core_profiles_load_failed),
+                        actionLabel = stringResource(R.string.core_profiles_retry),
+                        onRetry = { appsRevision++ },
+                    )
+                }
+            } else if (matching.isEmpty()) {
+                item(key = "empty") {
+                    PartsEmptyState(
+                        icon = Icons.Rounded.Apps,
+                        title = stringResource(
+                            if (apps.isNullOrEmpty()) R.string.core_profile_no_apps
+                            else R.string.core_profile_no_app_matches,
+                        ),
+                    )
+                }
+            } else {
+                partitionedItems(
+                    items = matching,
+                    pinnedConfigured = pinnedConfigured.orEmpty(),
+                    key = { it.packageName },
+                    configuredLabel = R.string.parts_group_configured,
+                    otherLabel = R.string.parts_group_other_apps,
+                    allLabel = R.string.parts_group_all_apps,
+                ) { index, count, app ->
+                    val mask = currentState.profiles[app.packageName] ?: 0
+                    CoreProfileRow(
+                        index = index,
+                        count = count,
+                        app = app,
+                        mask = mask,
+                        enabled = ready && !action.busy,
+                        modifier = Modifier.animateItem(),
+                    ) { newMask ->
+                        action.submit({ CoreProfiles.setDisabledMask(context, app.packageName, newMask) }) {
+                            revision++
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveCoreProfilesBanner(
+    active: Boolean,
+    ready: Boolean,
+    enabled: Boolean,
+    configuredCount: Int,
+) {
+    val onlineCount = liveSnapshot<Int?>(null, active = active) {
+        var online = 0
+        for (cpu in 0..7) {
+            val state = if (cpu == 0) "1" else KernelTuning.core(cpu).read()
+            when (state) {
+                "1" -> online++
+                "0" -> {}
+                else -> return@liveSnapshot null
+            }
+        }
+        online
+    }
+    val (container, content, iconBg, iconFg) = when {
+        !ready -> listOf(
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+            MaterialTheme.colorScheme.tertiary,
+            MaterialTheme.colorScheme.onTertiary,
+        )
+        !enabled -> listOf(
+            MaterialTheme.colorScheme.surfaceContainerHigh,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainerHighest,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        else -> listOf(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
+    StatusCard(
+        title = stringResource(R.string.core_profiles_status_title),
+        value = when {
+            !ready -> stringResource(R.string.core_profiles_status_starting)
+            !enabled -> stringResource(R.string.core_profiles_status_paused)
+            configuredCount == 0 -> stringResource(R.string.core_profiles_status_none)
+            else -> pluralStringResource(R.plurals.core_profiles_configured, configuredCount, configuredCount)
+        },
+        summary = when {
+            !ready -> stringResource(R.string.parts_wait_for_kernel)
+            !enabled && configuredCount > 0 ->
+                pluralStringResource(R.plurals.core_profiles_paused_saved, configuredCount, configuredCount)
+            else -> null
+        },
+        badge = onlineCount?.let { stringResource(R.string.core_profiles_online_badge, it, 8) },
+        icon = R.drawable.ic_cpu,
+        containerColor = container,
+        contentColor = content,
+        iconContainerColor = iconBg,
+        iconContentColor = iconFg,
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CoreProfileDescriptions() {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "core_profiles_disclosure",
+    )
+    val disclosureState = stringResource(if (expanded) R.string.parts_expanded else R.string.parts_collapsed)
+    ControlCard {
+        ControlRow(
+            title = stringResource(R.string.core_profiles_heading),
+            onClick = { expanded = !expanded },
+            modifier = Modifier.semantics { stateDescription = disclosureState },
+        ) {
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.rotate(rotation))
+        }
+        PartsReveal(expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ProfileDescription(
+                    R.string.core_profile_preset_no_prime,
+                    R.string.core_profile_preset_no_prime_summary,
+                )
+                ProfileDescription(
+                    R.string.core_profile_preset_efficiency,
+                    R.string.core_profile_preset_efficiency_summary,
+                )
+                ProfileDescription(
+                    R.string.core_profile_preset_extreme_saver,
+                    R.string.core_profile_preset_extreme_saver_summary,
+                )
+                ProfileDescription(
+                    R.string.core_profile_preset_custom,
+                    R.string.core_profile_preset_custom_summary,
+                )
+                Text(
+                    stringResource(R.string.core_profile_editor_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ProfileDescription(title: Int, summary: Int) {
+    Column {
+        Text(stringResource(title), style = MaterialTheme.typography.titleSmallEmphasized)
+        Text(
+            stringResource(summary),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CoreProfileRow(
+    index: Int,
+    count: Int,
+    app: LaunchableApp,
+    mask: Int,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onMaskChange: (Int) -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "core_profile_row_disclosure",
+    )
+    val disclosureState = stringResource(if (expanded) R.string.parts_expanded else R.string.parts_collapsed)
+    val motion = MaterialTheme.motionScheme
+    val rowBg by animateColorAsState(
+        targetValue = if (mask != 0) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "core_profile_row_bg",
+    )
+
+    SegmentedSurface(
+        index = index,
+        count = count,
+        modifier = modifier,
+        containerColor = rowBg,
+    ) {
+        Column {
+            ControlRow(
+                title = app.label,
+                summary = profileSummary(mask),
+                onClick = { expanded = !expanded },
+                modifier = Modifier.semantics { stateDescription = disclosureState },
+                leading = { AppLauncherIcon(app.packageName) },
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AnimatedVisibility(
+                        visible = mask != 0,
+                        enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                        exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                    ) {
+                        val badgeLabel = presetFor(mask)?.label ?: R.string.core_profile_preset_custom
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) {
+                            Text(
+                                text = stringResource(badgeLabel),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.rotate(rotation),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            PartsReveal(expanded) {
+                CoreProfileControls(
+                    packageName = app.packageName,
+                    mask = mask,
+                    enabled = enabled,
+                    onMaskChange = onMaskChange,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CoreProfileControls(
+    packageName: String,
+    mask: Int,
+    enabled: Boolean,
+    onMaskChange: (Int) -> Unit,
+) {
+    val haptics = rememberPartsHaptics()
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            packageName,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            stringResource(R.string.core_profile_presets_label),
+            style = MaterialTheme.typography.labelLargeEmphasized,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            CoreProfilePreset.entries.forEach { preset ->
+                val selected = mask == preset.mask
+                val corner by animateDpAsState(
+                    targetValue = if (selected) 20.dp else 10.dp,
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    label = "core_preset_corner",
+                )
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        if (!selected) {
+                            haptics.perform(PartsHaptic.TICK)
+                            onMaskChange(preset.mask)
+                        }
+                    },
+                    enabled = enabled,
+                    shape = RoundedCornerShape(corner),
+                    colors = partsFilterChipColors(),
+                    border = partsFilterChipBorder(enabled = enabled, selected = selected),
+                    label = { Text(stringResource(preset.label)) },
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.core_profile_cores_label),
+            style = MaterialTheme.typography.labelLargeEmphasized,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (cpu in 1..7) {
+                val disabled = (mask and (1 shl cpu)) != 0
+                val corner by animateDpAsState(
+                    targetValue = if (disabled) 20.dp else 10.dp,
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    label = "core_chip_corner",
+                )
+                FilterChip(
+                    selected = disabled,
+                    onClick = {
+                        haptics.perform(PartsHaptic.TICK)
+                        val newMask = if (disabled) {
+                            mask and (1 shl cpu).inv()
+                        } else {
+                            mask or (1 shl cpu)
+                        }
+                        onMaskChange(newMask)
+                    },
+                    enabled = enabled,
+                    shape = RoundedCornerShape(corner),
+                    colors = partsFilterChipColors(),
+                    border = partsFilterChipBorder(enabled = enabled, selected = disabled),
+                    label = { Text(stringResource(R.string.cpu_number, cpu)) },
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.core_profile_cluster_legend),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun profileSummary(mask: Int): String {
+    if (mask == 0) return stringResource(R.string.core_profile_none)
+    val count = Integer.bitCount(mask)
+    return pluralStringResource(R.plurals.core_profile_disabled_cores, count, count, coreList(mask))
 }
 
 private data class DomainTables(

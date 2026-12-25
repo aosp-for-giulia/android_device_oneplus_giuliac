@@ -40,6 +40,9 @@ public class DeviceExtrasService extends Service {
     private int mLevel;
     private boolean mThermalPending = true;
     private boolean mChargingPending = true;
+    private boolean mCorePending = true;
+    private boolean mCoreControlled;
+    private boolean mCoreDirty;
 
     private final TaskStackListener mTasks = new TaskStackListener() {
         @Override
@@ -132,30 +135,44 @@ public class DeviceExtrasService extends Service {
         SharedPreferences prefs = DeviceExtras.prefs(this);
         boolean thermalEnabled = prefs.getBoolean(DeviceExtras.THERMAL_ENABLED, false);
         boolean chargingEnabled = prefs.getBoolean(DeviceExtras.CHARGING_ENABLED, false);
-        if (!KernelTuning.isReady()) return thermalEnabled || chargingEnabled;
+        boolean coreProfiles = CoreProfiles.isEnabled(this) && CoreProfiles.hasProfiles(this);
+        if (!KernelTuning.isReady()) {
+            return thermalEnabled || chargingEnabled || coreProfiles || mCorePending;
+        }
 
         Set<String> apps = DeviceExtras.apps(prefs);
         PowerManager power = getSystemService(PowerManager.class);
         KeyguardManager keyguard = getSystemService(KeyguardManager.class);
-        String foreground = thermalEnabled && !apps.isEmpty() && power.isInteractive()
-                && !keyguard.isKeyguardLocked()
+        boolean interactive = power.isInteractive() && !keyguard.isKeyguardLocked();
+        String foreground = interactive && ((thermalEnabled && !apps.isEmpty()) || coreProfiles)
                 ? foregroundPackage() : null;
-        boolean selected = foreground != null && apps.contains(foreground);
+
+        if (mCorePending || coreProfiles || mCoreControlled || mCoreDirty) {
+            boolean coreOk = CoreProfiles.apply(this, foreground, coreProfiles);
+            mCorePending = false;
+            mCoreDirty = !coreOk;
+            mCoreControlled = coreProfiles || !coreOk;
+        }
+
+        String thermalForeground = thermalEnabled && !apps.isEmpty() ? foreground : null;
+        boolean selected = thermalForeground != null && apps.contains(thermalForeground);
         Intent battery = selected || chargingEnabled ? DeviceExtras.battery(this) : null;
-        int previousLevel = foreground != null && foreground.equals(mForeground) ? mLevel : 0;
+        int previousLevel = thermalForeground != null && thermalForeground.equals(mForeground)
+                ? mLevel : 0;
         int level = selected
                 ? DeviceExtras.thermalLevel(prefs, DeviceExtras.temperature(battery), previousLevel)
                 : 0;
         if (level != 0 || mLevel != 0 || mThermalPending) {
             mThermalPending = !DeviceExtras.applyThermalLevel(level);
         }
-        mForeground = foreground;
+        mForeground = thermalForeground;
         mLevel = level;
 
         if (chargingEnabled || mChargingPending) {
             mChargingPending = !DeviceExtras.applyCharging(prefs, battery) || chargingEnabled;
         }
-        return (thermalEnabled && !apps.isEmpty()) || mThermalPending || mChargingPending;
+        return (thermalEnabled && !apps.isEmpty()) || mThermalPending || mChargingPending
+                || coreProfiles || mCoreControlled || mCoreDirty;
     }
 
     private String foregroundPackage() {

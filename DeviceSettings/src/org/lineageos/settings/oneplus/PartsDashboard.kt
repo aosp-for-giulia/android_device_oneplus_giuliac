@@ -98,6 +98,8 @@ private data class HomeHardwareSnapshot(
     val chargingSupported: Boolean = false,
     val chargingEnabled: Boolean = false,
     val chargingWatts: Double? = null,
+    val coreProfileCount: Int = 0,
+    val coreProfilesEnabled: Boolean = true,
     val autoBrightnessOn: Boolean = false,
     val brightnessLevel: Float? = null,
 )
@@ -105,6 +107,7 @@ private data class HomeHardwareSnapshot(
 private fun readHomeSnapshot(context: Context): HomeHardwareSnapshot {
     val battery = DeviceExtras.battery(context)
     val extrasPrefs = DeviceExtras.prefs(context)
+    val corePrefs = CoreProfiles.prefs(context)
     val domainRatios = KernelTuning.CPU_DOMAINS.map { domain ->
         val cur = KernelTuning.number(domain.currentFrequency())
         val freqs = domain.frequencies()
@@ -147,6 +150,8 @@ private fun readHomeSnapshot(context: Context): HomeHardwareSnapshot {
         chargingSupported = DeviceExtras.chargingSupported(),
         chargingEnabled = extrasPrefs.getBoolean(DeviceExtras.CHARGING_ENABLED, false),
         chargingWatts = DeviceExtras.usbInputWatts(battery),
+        coreProfileCount = CoreProfiles.profiles(corePrefs).size,
+        coreProfilesEnabled = CoreProfiles.isEnabled(corePrefs),
         autoBrightnessOn = AutoBrightness.isEnabled(context),
         brightnessLevel = AutoBrightness.currentLevel(context),
     )
@@ -275,6 +280,15 @@ internal fun PartsHomeScreen(
                 val thermalBadge = stringResource(
                     thermalStatusLabelRes(snapshot.thermalStatus, fallback = R.string.thermal_none),
                 )
+                val coreBadge = when {
+                    !snapshot.coreProfilesEnabled -> stringResource(R.string.core_profiles_status_paused)
+                    snapshot.coreProfileCount == 0 -> null
+                    else -> pluralStringResource(
+                        R.plurals.core_profiles_configured,
+                        snapshot.coreProfileCount,
+                        snapshot.coreProfileCount,
+                    )
+                }
                 val thermalAppsBadge = if (snapshot.thermalAppCount > 0) {
                     pluralStringResource(
                         R.plurals.extras_apps_selected,
@@ -293,7 +307,7 @@ internal fun PartsHomeScreen(
                     icon = Icons.Rounded.Apps,
                 ) {
                     val showThermalApps = snapshot.thermalSupported && snapshot.thermalEnabled
-                    val rowCount = if (showThermalApps) 3 else 2
+                    val rowCount = if (showThermalApps) 4 else 3
                     PartsNavRow(
                         title = stringResource(R.string.game_mode_title),
                         summary = stringResource(R.string.parts_game_mode_summary),
@@ -303,11 +317,20 @@ internal fun PartsHomeScreen(
                         badge = thermalBadge,
                         onClick = { onNavigatePage(PartsPage.GAME) },
                     )
+                    PartsNavRow(
+                        title = stringResource(R.string.core_control_profiles_title),
+                        summary = stringResource(R.string.core_control_profiles_summary),
+                        index = 1,
+                        count = rowCount,
+                        icon = Icons.Rounded.Memory,
+                        badge = coreBadge,
+                        onClick = { onNavigatePage(PartsPage.CORE_APPS) },
+                    )
                     if (showThermalApps) {
                         PartsNavRow(
                             title = stringResource(R.string.extras_thermal_apps),
                             summary = stringResource(R.string.parts_thermal_limiter_summary),
-                            index = 1,
+                            index = 2,
                             count = rowCount,
                             icon = Icons.Rounded.Thermostat,
                             badge = thermalAppsBadge,

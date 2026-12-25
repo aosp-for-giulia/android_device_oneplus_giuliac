@@ -161,6 +161,7 @@ internal fun PartsPerformanceScreen(
                     )
                     PerformanceSection.CORES -> CoreControlContent(
                         active = active && subSection == PerformanceSection.CORES,
+                        onOpenProfiles = { onNavigatePage(PartsPage.CORE_APPS) },
                     )
                     PerformanceSection.THERMAL -> ThermalControlContent(
                         active = active && subSection == PerformanceSection.THERMAL,
