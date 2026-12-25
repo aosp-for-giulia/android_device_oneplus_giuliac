@@ -19,6 +19,7 @@ final class DeviceExtras {
     static final String THERMAL_ENABLED = "thermal_enabled";
     static final String CHARGING_ENABLED = "charging_enabled";
     static final String CHARGING_PROFILE = "charging_profile";
+    static final String CHARGING_RAMP_ENABLED = "charging_ramp_enabled";
     static final String THERMAL_APPS = "thermal_apps";
     private static final String OTG_ENABLED = "otg_enabled";
 
@@ -29,8 +30,15 @@ final class DeviceExtras {
     static final int UNKNOWN_TEMPERATURE = Integer.MIN_VALUE;
 
     // Profiles follow the 23851 charger tables: level 1 is the lowest current.
-    static final String[] CHARGING_PROFILES = {"slow", "mid", "fast"};
-    static final int[] CHARGING_THRESHOLDS = {30, 35, 40};
+    static final String[] CHARGING_PROFILES = {"slow", "mid", "balanced", "fast"};
+    static final int[] CHARGING_THRESHOLDS = {30, 35, 38, 40};
+    private static final int[] CHARGING_LEVELS = {1, 2, 3, 3};
+    static final String[] CHARGING_RAMP_KEYS = {
+        "charging_ramp_light", "charging_ramp_mid", "charging_ramp_slow",
+    };
+    static final int[] DEFAULT_CHARGING_RAMP_THRESHOLDS = {35, 39, 43};
+    static final int MIN_CHARGING_RAMP_THRESHOLD = 28;
+    static final int MAX_CHARGING_RAMP_THRESHOLD = 44;
     private static final int CHARGING_PAUSE_TEMP = 480;
     private static final int CHARGING_RESUME_TEMP = 460;
     private static final String CHARGING_PAUSE = "-1";
@@ -105,18 +113,31 @@ final class DeviceExtras {
     }
 
     static int[] thresholds(SharedPreferences prefs) {
-        int[] values = new int[THRESHOLD_KEYS.length];
+        return readThresholds(prefs, THRESHOLD_KEYS, DEFAULT_THRESHOLDS, MIN_THRESHOLD, MAX_THRESHOLD);
+    }
+
+    static int[] chargingRampThresholds(SharedPreferences prefs) {
+        return readThresholds(prefs, CHARGING_RAMP_KEYS, DEFAULT_CHARGING_RAMP_THRESHOLDS,
+                MIN_CHARGING_RAMP_THRESHOLD, MAX_CHARGING_RAMP_THRESHOLD);
+    }
+
+    private static int[] readThresholds(SharedPreferences prefs, String[] keys, int[] defaults,
+            int minBase, int maxBase) {
+        int[] values = new int[keys.length];
         for (int i = 0; i < values.length; i++) {
-            int stored = prefs.getInt(THRESHOLD_KEYS[i], DEFAULT_THRESHOLDS[i]);
-            int min = i == 0 ? MIN_THRESHOLD : values[i - 1] + 1;
-            values[i] = Math.min(MAX_THRESHOLD + i, Math.max(min, stored));
+            int stored = prefs.getInt(keys[i], defaults[i]);
+            int min = i == 0 ? minBase : values[i - 1] + 1;
+            values[i] = Math.min(maxBase + i, Math.max(min, stored));
         }
         return values;
     }
 
     static int thermalLevel(SharedPreferences prefs, int temperature, int previous) {
+        return thresholdLevel(thresholds(prefs), temperature, previous);
+    }
+
+    private static int thresholdLevel(int[] thresholds, int temperature, int previous) {
         if (temperature == UNKNOWN_TEMPERATURE) return 0;
-        int[] thresholds = thresholds(prefs);
         for (int i = thresholds.length - 1; i >= 0; i--) {
             // Apply on the threshold and leave the level 1 °C below it.
             if (temperature >= thresholds[i] * 10 - (previous > i ? 10 : 0)) return i + 1;
@@ -225,14 +246,33 @@ final class DeviceExtras {
                         || (temp >= CHARGING_RESUME_TEMP && CHARGING_PAUSE.equals(current))) {
                     target = CHARGING_PAUSE;
                 } else if ((plugged & WIRED_PLUG_TYPES) != 0) {
-                    int profile = chargingProfile(prefs);
-                    if (temp >= CHARGING_THRESHOLDS[profile] * 10) {
-                        target = Integer.toString(profile + 1);
+                    if (isChargingRampEnabled(prefs)) {
+                        int level = thresholdLevel(chargingRampThresholds(prefs), temp,
+                                previousRampLevel(current));
+                        target = level == 0 ? CLEAR : Integer.toString(4 - level);
+                    } else {
+                        int profile = chargingProfile(prefs);
+                        if (temp >= CHARGING_THRESHOLDS[profile] * 10) {
+                            target = Integer.toString(CHARGING_LEVELS[profile]);
+                        }
                     }
                 }
             }
         }
         return target.equals(current) || CHARGE_LIMIT.write(target);
+    }
+
+    private static int previousRampLevel(String current) {
+        return switch (current) {
+            case "3" -> 1;
+            case "2" -> 2;
+            case "1", CHARGING_PAUSE -> 3;
+            default -> 0;
+        };
+    }
+
+    static boolean isChargingRampEnabled(SharedPreferences prefs) {
+        return prefs.getBoolean(CHARGING_RAMP_ENABLED, false);
     }
 
     static int chargingProfile(SharedPreferences prefs) {

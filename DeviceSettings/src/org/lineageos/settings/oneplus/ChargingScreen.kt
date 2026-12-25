@@ -50,6 +50,8 @@ private data class ChargingConfigState(
     val supported: Boolean = false,
     val enabled: Boolean = false,
     val profile: Int = 1,
+    val rampEnabled: Boolean = false,
+    val rampThresholds: List<Int> = DeviceExtras.DEFAULT_CHARGING_RAMP_THRESHOLDS.toList(),
 )
 
 private data class ChargingTelemetry(
@@ -62,7 +64,14 @@ private data class ChargingTelemetry(
 private val chargingProfileNames = listOf(
     R.string.extras_charging_slow,
     R.string.extras_charging_mid,
+    R.string.extras_charging_balanced,
     R.string.extras_charging_fast,
+)
+
+private val chargingRampSteps = listOf(
+    R.string.extras_charging_ramp_light to R.string.extras_charging_ramp_light_summary,
+    R.string.extras_charging_ramp_mid to R.string.extras_charging_ramp_mid_summary,
+    R.string.extras_charging_ramp_slow to R.string.extras_charging_ramp_slow_summary,
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -77,6 +86,8 @@ internal fun ChargingSection(active: Boolean) {
             supported = DeviceExtras.chargingSupported(),
             enabled = prefs.getBoolean(DeviceExtras.CHARGING_ENABLED, false),
             profile = DeviceExtras.chargingProfile(prefs),
+            rampEnabled = DeviceExtras.isChargingRampEnabled(prefs),
+            rampThresholds = DeviceExtras.chargingRampThresholds(prefs).toList(),
         )
     }
     val action = rememberHardwareAction()
@@ -107,89 +118,174 @@ internal fun ChargingSection(active: Boolean) {
                 title = stringResource(R.string.extras_charging_profile),
                 icon = Icons.Rounded.BatteryChargingFull,
             ) {
-                Column(
-                    modifier = Modifier.padding(top = 6.dp).selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val profileEnabled = state.enabled && !action.busy
-                    chargingProfileNames.forEachIndexed { index, label ->
-                        val selected = index == state.profile
-                        val key = DeviceExtras.CHARGING_PROFILES[index]
-                        val interaction = remember { MutableInteractionSource() }
-                        val pressed by interaction.collectIsPressedAsState()
-                        val bgColor by animateColorAsState(
-                            targetValue = if (selected && state.enabled) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            animationSpec = motion.defaultEffectsSpec(),
-                            label = "charging_profile_bg",
-                        )
-                        val corner by animateDpAsState(
-                            targetValue = when {
-                                pressed && profileEnabled -> 14.dp
-                                selected && state.enabled -> 22.dp
-                                else -> 8.dp
-                            },
-                            animationSpec = motion.fastSpatialSpec(),
-                            label = "charging_profile_corner",
-                        )
-                        val shape = if (index == 0 || index == chargingProfileNames.lastIndex) {
-                            RoundedCornerShape(
-                                topStart = if (index == 0) 24.dp else corner,
-                                topEnd = if (index == 0) 24.dp else corner,
-                                bottomStart = if (index == chargingProfileNames.lastIndex) 24.dp else corner,
-                                bottomEnd = if (index == chargingProfileNames.lastIndex) 24.dp else corner,
-                            )
-                        } else {
-                            RoundedCornerShape(corner)
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .expressivePress(interaction, enabled = profileEnabled, scaleDown = 0.985f),
-                            shape = shape,
-                            color = bgColor,
+                PartsSwitchRow(
+                    title = stringResource(R.string.extras_charging_ramp_title),
+                    summary = stringResource(R.string.extras_charging_ramp_summary),
+                    checked = state.rampEnabled,
+                    enabled = !action.busy,
+                    index = 0,
+                    count = 1,
+                    icon = Icons.Rounded.AutoMode,
+                ) { enabled ->
+                    updateSetting {
+                        prefs.edit().putBoolean(DeviceExtras.CHARGING_RAMP_ENABLED, enabled).commit()
+                    }
+                }
+
+                val motion = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = state.rampEnabled,
+                    transitionSpec = {
+                        (expandVertically(motion.defaultSpatialSpec()) +
+                            fadeIn(motion.defaultEffectsSpec())) togetherWith
+                            (shrinkVertically(motion.fastSpatialSpec()) +
+                                fadeOut(motion.fastEffectsSpec()))
+                    },
+                    label = "charging_mode",
+                ) { ramp ->
+                    if (!ramp) {
+                        Column(
+                            modifier = Modifier.padding(top = 6.dp).selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 60.dp)
-                                    .selectable(
-                                        selected = selected,
-                                        enabled = profileEnabled,
-                                        interactionSource = interaction,
-                                        indication = androidx.compose.foundation.LocalIndication.current,
-                                        role = Role.RadioButton,
+                            val profileEnabled = state.enabled && !action.busy
+                            chargingProfileNames.forEachIndexed { index, label ->
+                                val selected = index == state.profile
+                                val key = DeviceExtras.CHARGING_PROFILES[index]
+                                val interaction = remember { MutableInteractionSource() }
+                                val pressed by interaction.collectIsPressedAsState()
+                                val bgColor by animateColorAsState(
+                                    targetValue = if (selected && state.enabled) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    animationSpec = motion.defaultEffectsSpec(),
+                                    label = "charging_profile_bg",
+                                )
+                                val corner by animateDpAsState(
+                                    targetValue = when {
+                                        pressed && profileEnabled -> 14.dp
+                                        selected && state.enabled -> 22.dp
+                                        else -> 8.dp
+                                    },
+                                    animationSpec = motion.fastSpatialSpec(),
+                                    label = "charging_profile_corner",
+                                )
+                                val shape = if (index == 0 || index == chargingProfileNames.lastIndex) {
+                                    RoundedCornerShape(
+                                        topStart = if (index == 0) 24.dp else corner,
+                                        topEnd = if (index == 0) 24.dp else corner,
+                                        bottomStart = if (index == chargingProfileNames.lastIndex) 24.dp else corner,
+                                        bottomEnd = if (index == chargingProfileNames.lastIndex) 24.dp else corner,
+                                    )
+                                } else {
+                                    RoundedCornerShape(corner)
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .expressivePress(interaction, enabled = profileEnabled, scaleDown = 0.985f),
+                                    shape = shape,
+                                    color = bgColor,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 60.dp)
+                                            .selectable(
+                                                selected = selected,
+                                                enabled = profileEnabled,
+                                                interactionSource = interaction,
+                                                indication = androidx.compose.foundation.LocalIndication.current,
+                                                role = Role.RadioButton,
+                                            ) {
+                                                haptics.perform(PartsHaptic.CLICK)
+                                                updateSetting {
+                                                    prefs.edit().putString(DeviceExtras.CHARGING_PROFILE, key).commit()
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        haptics.perform(PartsHaptic.CLICK)
-                                        updateSetting {
-                                            prefs.edit().putString(DeviceExtras.CHARGING_PROFILE, key).commit()
+                                        RadioButton(selected = selected, onClick = null, enabled = profileEnabled)
+                                        Column(
+                                            Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            val alpha = if (profileEnabled) 1f else 0.50f
+                                            Text(
+                                                text = stringResource(label),
+                                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.extras_charging_profile_temperature,
+                                                    DeviceExtras.CHARGING_THRESHOLDS[index],
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                                            )
                                         }
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = selected, onClick = null, enabled = profileEnabled)
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    val alpha = if (profileEnabled) 1f else 0.50f
-                                    Text(
-                                        text = stringResource(label),
-                                        style = MaterialTheme.typography.titleMediumEmphasized,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            chargingRampSteps.forEachIndexed { index, (title, summary) ->
+                                val min = if (index == 0) {
+                                    DeviceExtras.MIN_CHARGING_RAMP_THRESHOLD
+                                } else {
+                                    state.rampThresholds[index - 1] + 1
+                                }
+                                val max = if (index == chargingRampSteps.lastIndex) {
+                                    DeviceExtras.MAX_CHARGING_RAMP_THRESHOLD + index
+                                } else {
+                                    minOf(
+                                        DeviceExtras.MAX_CHARGING_RAMP_THRESHOLD + index,
+                                        state.rampThresholds[index + 1] - 1,
                                     )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.extras_charging_profile_temperature,
-                                            DeviceExtras.CHARGING_THRESHOLDS[index],
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                                }
+                                TemperatureSlider(
+                                    title = title,
+                                    value = state.rampThresholds[index],
+                                    range = min..max,
+                                    enabled = !action.busy,
+                                    summary = summary,
+                                ) { value ->
+                                    updateSetting {
+                                        prefs.edit().putInt(DeviceExtras.CHARGING_RAMP_KEYS[index], value).commit()
+                                    }
+                                }
+                            }
+                            SegmentedSurface(
+                                index = 0,
+                                count = 1,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                enabled = !action.busy,
+                                onClick = {
+                                    updateSetting {
+                                        val edit = prefs.edit()
+                                        DeviceExtras.CHARGING_RAMP_KEYS.forEach { edit.remove(it) }
+                                        edit.commit()
+                                    }
+                                },
+                            ) {
+                                ControlRow(
+                                    title = stringResource(R.string.extras_reset_thresholds),
+                                    summary = stringResource(R.string.extras_charging_reset_thresholds_summary),
+                                    enabled = !action.busy,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
