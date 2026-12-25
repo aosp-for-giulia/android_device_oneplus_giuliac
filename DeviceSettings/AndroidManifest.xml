@@ -14,8 +14,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WRITE_DEVICE_CONFIG" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="com.oppo.permission.safe.SETTINGS" />
+    <uses-permission android:name="oplus.permission.OPLUS_COMPONENT_SAFE" />
 
     <queries>
+        <package android:name="com.oplus.aiunit" />
         <package android:name="com.oplus.melody" />
         <intent>
             <action android:name="android.intent.action.MAIN" />

@@ -473,8 +473,7 @@ internal fun ConnectivitySection(melody: MelodySnapshot?) {
     val melodyAvailable = melody?.melodyAvailable ?: initialMelodyAvailable
     val earbuds = melody?.earbuds.orEmpty()
     val tileRows = if (melodyAvailable) 1 else 0
-    val totalRows = earbuds.size + tileRows
-    if (totalRows == 0) return
+    val totalRows = earbuds.size + tileRows + 1
     PartsSectionCard(
         title = stringResource(R.string.parts_connectivity_title),
         subtitle = stringResource(R.string.parts_connectivity_subtitle),
@@ -510,5 +509,23 @@ internal fun ConnectivitySection(melody: MelodySnapshot?) {
                 },
             )
         }
+        PartsNavRow(
+            title = stringResource(R.string.parts_ai_service_title),
+            summary = stringResource(R.string.parts_ai_service_summary),
+            index = totalRows - 1,
+            count = totalRows,
+            icon = Icons.Rounded.AutoAwesome,
+            onClick = {
+                val intent = Intent("com.oplus.setting.ai.action.SETTING_ENTRANCE")
+                    .setClassName("com.oplus.aiunit", "com.oplus.aiunit.settings.AIUnitSettingsActivity")
+                try {
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, R.string.parts_ai_service_unavailable, Toast.LENGTH_SHORT).show()
+                } catch (_: SecurityException) {
+                    Toast.makeText(context, R.string.parts_ai_service_unavailable, Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
     }
 }
