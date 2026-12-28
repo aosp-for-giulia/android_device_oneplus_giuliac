@@ -22,6 +22,10 @@ import java.util.concurrent.ScheduledExecutorService;
 final class KernelTuning {
     private static final String TAG = "OnePlusParts";
     private static final String CPU = "/sys/devices/system/cpu/";
+    private static final String MSM_PERF = "/sys/kernel/msm_performance/parameters/";
+    private static final String MSM_PERF_MIN = MSM_PERF + "cpu_min_freq";
+    private static final String MSM_PERF_MAX = MSM_PERF + "cpu_max_freq";
+    private static final String CPU_MAX_UNLIMITED = "4294967295";
     static final String GPU = "/sys/class/kgsl/kgsl-3d0/";
     private static final String GPU_DEVFREQ = GPU + "devfreq/";
     private static final String BASELINE_BOOT = "baseline_boot";
@@ -36,13 +40,14 @@ final class KernelTuning {
 
     static final ScheduledExecutorService WORKER = Executors.newSingleThreadScheduledExecutor();
 
-    // The first CPU of each cpufreq domain is defined by pineapple.dtsi.
+    // The first CPU and core count of each cpufreq domain are defined by pineapple.dtsi.
     static final FrequencyDomain[] CPU_DOMAINS = {
-        cpuDomain(0), cpuDomain(2), cpuDomain(5), cpuDomain(7),
+        new FrequencyDomain(0, 2), new FrequencyDomain(2, 3),
+        new FrequencyDomain(5, 2), new FrequencyDomain(7, 1),
     };
-    static final FrequencyDomain GPU_DOMAIN = new FrequencyDomain("gpu", GPU_DEVFREQ, "", true);
+    static final FrequencyDomain GPU_DOMAIN = new FrequencyDomain(-1, 0);
 
-    static final class Control {
+    static class Control {
         final String key;
         final String path;
 
@@ -82,17 +87,147 @@ final class KernelTuning {
         final Control governor;
         final boolean gpu;
 
+        private final int firstCpu;
+        private final int cpuCount;
         private volatile String[] cachedFrequencies;
         private volatile String[] cachedGovernors;
+        private volatile String[] cachedGpuLevels;
 
-        FrequencyDomain(String key, String root, String prefix, boolean gpu) {
-            this.root = root;
-            this.prefix = prefix;
-            this.gpu = gpu;
-            min = new Control(key + ".min", root + prefix + "min_freq");
-            max = new Control(key + ".max", root + prefix + "max_freq");
+        FrequencyDomain(int firstCpu, int cpuCount) {
+            this.firstCpu = firstCpu;
+            this.cpuCount = cpuCount;
+            gpu = firstCpu < 0;
+            String key = gpu ? "gpu" : "cpu" + firstCpu;
+            root = gpu ? GPU_DEVFREQ : CPU + "cpufreq/policy" + firstCpu + "/";
+            prefix = gpu ? "" : "scaling_";
+            if (gpu) {
+                // Use KGSL min/max_pwrlevel so PowerHAL devfreq votes do not clobber user limits.
+                min = new GpuPowerLevelControl(key + ".min", GPU + "min_pwrlevel");
+                max = new GpuPowerLevelControl(key + ".max", GPU + "max_pwrlevel");
+            } else {
+                // Use msm_performance so PowerHAL scaling_min/max_freq votes stay independent.
+                min = new MsmPerfControl(key + ".min", MSM_PERF_MIN, true);
+                max = new MsmPerfControl(key + ".max", MSM_PERF_MAX, false);
+            }
             governor = new Control(key + ".governor", root + prefix + "governor");
         }
+
+        private String defaultFrequency(boolean minimum) {
+            String[] table = frequencies();
+            if (gpu) {
+                return table.length == 0 ? "" : table[minimum ? 0 : table.length - 1];
+            }
+            if (minimum) {
+                return table.length > 0 ? table[0] : read(root + "cpuinfo_min_freq");
+            }
+            return table.length > 0 ? table[table.length - 1] : read(root + "cpuinfo_max_freq");
+        }
+
+        private String[] gpuPowerLevels() {
+            String[] cached = cachedGpuLevels;
+            if (cached != null && cached.length > 0) {
+                return cached;
+            }
+            String[] levels = words(read(GPU + "gpu_available_frequencies"));
+            if (levels.length > 0) {
+                cachedGpuLevels = levels;
+            }
+            return levels;
+        }
+
+        private final class MsmPerfControl extends Control {
+            private final boolean minimum;
+
+            MsmPerfControl(String key, String path, boolean minimum) {
+                super(key, path);
+                this.minimum = minimum;
+            }
+
+            @Override
+            boolean isWritable() {
+                return super.isWritable() && new File(root + "scaling_cur_freq").exists();
+            }
+
+            @Override
+            String read() {
+                if (!new File(root + "scaling_cur_freq").exists()) {
+                    return "";
+                }
+                String fallback = defaultFrequency(minimum);
+                long fallbackVal = number(fallback);
+                if (fallbackVal <= 0) {
+                    return "";
+                }
+                String[] entries = words(KernelTuning.read(path));
+                long resolved = -1;
+                for (String entry : entries) {
+                    int colon = entry.indexOf(':');
+                    if (colon <= 0) {
+                        continue;
+                    }
+                    int cpu = (int) number(entry.substring(0, colon));
+                    if (cpu < firstCpu || cpu >= firstCpu + cpuCount) {
+                        continue;
+                    }
+                    resolved = number(entry.substring(colon + 1));
+                    if (cpu == firstCpu) {
+                        break;
+                    }
+                }
+                if (resolved < 0) {
+                    return "";
+                }
+                if (minimum) {
+                    return resolved == 0 ? fallback : String.valueOf(resolved);
+                }
+                return resolved == 0 || resolved >= fallbackVal
+                        ? fallback : String.valueOf(resolved);
+            }
+
+            @Override
+            boolean write(String value) {
+                String def = defaultFrequency(minimum);
+                String target = value;
+                if (minimum && number(value) <= 0) {
+                    target = "0";
+                } else if (!minimum && (value.equals(def) || number(value) <= 0)) {
+                    target = CPU_MAX_UNLIMITED;
+                }
+                StringBuilder payload = new StringBuilder();
+                for (int cpu = firstCpu; cpu < firstCpu + cpuCount; cpu++) {
+                    if (payload.length() > 0) {
+                        payload.append(' ');
+                    }
+                    payload.append(cpu).append(':').append(target);
+                }
+                return payload.length() > 0 && super.write(payload.toString());
+            }
+        }
+
+        private final class GpuPowerLevelControl extends Control {
+            GpuPowerLevelControl(String key, String path) {
+                super(key, path);
+            }
+
+            @Override
+            String read() {
+                int level = (int) number(KernelTuning.read(path));
+                String[] levels = gpuPowerLevels();
+                return level >= 0 && level < levels.length ? levels[level] : "";
+            }
+
+            @Override
+            boolean write(String value) {
+                String[] levels = gpuPowerLevels();
+                for (int i = 0; i < levels.length; i++) {
+                    if (levels[i].equals(value)) {
+                        return super.write(String.valueOf(i));
+                    }
+                }
+                return false;
+            }
+        }
+
         String currentFrequency() {
             return read(root + (gpu ? "cur_freq" : "scaling_cur_freq"));
         }
@@ -147,11 +282,6 @@ final class KernelTuning {
         }
     }
 
-    private static FrequencyDomain cpuDomain(int firstCpu) {
-        return new FrequencyDomain("cpu" + firstCpu, CPU + "cpufreq/policy" + firstCpu + "/",
-                "scaling_", false);
-    }
-
     static Control core(int cpu) {
         return new Control("online" + cpu, CPU + "cpu" + cpu + "/online");
     }
@@ -203,8 +333,14 @@ final class KernelTuning {
         SharedPreferences.Editor edit = prefs.edit().putInt(BASELINE_BOOT, boot);
         for (FrequencyDomain domain : domains()) {
             Group group = domain.gpu ? Group.GPU : Group.CPU;
-            capture(prefs, edit, group, domain.min);
-            capture(prefs, edit, group, domain.max);
+            // Post-boot initializes msm_performance to the default CPU floors while PowerHAL
+            // leaves scaling_min_freq at hardware minimum so Parts can also select lower OPPs.
+            String minBaseline = domain.gpu ? "" : domain.min.read();
+            if (minBaseline.isEmpty()) {
+                minBaseline = domain.defaultFrequency(true);
+            }
+            capture(prefs, edit, group, domain.min, minBaseline);
+            capture(prefs, edit, group, domain.max, domain.defaultFrequency(false));
             capture(prefs, edit, group, domain.governor);
         }
         capture(prefs, edit, Group.GPU, BUS_SPLIT);
@@ -220,10 +356,14 @@ final class KernelTuning {
 
     private static void capture(SharedPreferences prefs, SharedPreferences.Editor edit,
             Group group, Control control) {
+        capture(prefs, edit, group, control, control.read());
+    }
+
+    private static void capture(SharedPreferences prefs, SharedPreferences.Editor edit,
+            Group group, Control control, String value) {
         if (!prefs.getBoolean(APPLY + group.name(), false)) {
             edit.remove(OVERRIDE + control.key);
         }
-        String value = control.read();
         if (value.isEmpty()) {
             edit.remove(BASELINE + control.key);
         } else {
@@ -239,6 +379,11 @@ final class KernelTuning {
         return prefs.getString(BASELINE + control.key, null);
     }
 
+    static String requestedLimit(Context context, Control control) {
+        SharedPreferences prefs = prefs(context);
+        return prefs.getString(OVERRIDE + control.key, prefs.getString(BASELINE + control.key, ""));
+    }
+
     static boolean setFrequency(Context context, FrequencyDomain domain, boolean minimum,
             String value) {
         if (!prepare(context)
@@ -249,8 +394,7 @@ final class KernelTuning {
         Control other = minimum ? domain.max : domain.min;
         SharedPreferences prefs = prefs(context);
         String previous = control.read();
-        String otherValue = override(prefs, other);
-        long otherLimit = number(otherValue == null ? other.read() : otherValue);
+        long otherLimit = number(requestedLimit(context, other));
         if (baseline(prefs, control) == null || number(previous) <= 0 || otherLimit <= 0
                 || (minimum ? number(value) > otherLimit : number(value) < otherLimit)
                 || !control.write(value)) {
@@ -422,8 +566,7 @@ final class KernelTuning {
 
     private static String defaultLimit(SharedPreferences prefs, FrequencyDomain domain,
             Control control) {
-        // Zero removes the devfreq user request and leaves the existing GPU QoS intact.
-        return domain.gpu ? "0" : baseline(prefs, control);
+        return baseline(prefs, control);
     }
 
     private static String rollbackLimit(SharedPreferences prefs, FrequencyDomain domain,

@@ -617,10 +617,10 @@ private data class FrequencyLiveState(
     val writableMax: Boolean,
     val writableGovernor: Boolean,
 ) {
-    constructor(domain: KernelTuning.FrequencyDomain) : this(
+    constructor(context: Context, domain: KernelTuning.FrequencyDomain) : this(
         domain.currentFrequency(),
-        domain.min.read(),
-        domain.max.read(),
+        KernelTuning.requestedLimit(context, domain.min),
+        KernelTuning.requestedLimit(context, domain.max),
         domain.governor.read(),
         domain.min.isWritable,
         domain.max.isWritable,
@@ -658,7 +658,7 @@ internal fun CpuFrequencyContent(active: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         domains.forEachIndexed { index, domain ->
             PollHardware(readings[index], intervalMs = 1_000, refreshKey = null, active = active) {
-                FrequencyLiveState(domain)
+                FrequencyLiveState(context, domain)
             }
             val state = readings[index].value
             val readable = state != null && (state.min.isNotEmpty() || state.max.isNotEmpty() ||
@@ -703,7 +703,7 @@ internal fun GpuFrequencyContent(active: Boolean) {
     val gpuStats = liveSnapshot<GpuStats?>(null, active = active) { GpuStats() }
 
     PollHardware(reading, intervalMs = 1_000, refreshKey = null, active = active) {
-        FrequencyLiveState(domain)
+        FrequencyLiveState(context, domain)
     }
     val state = reading.value
     val readable = state != null && (state.min.isNotEmpty() || state.max.isNotEmpty() ||
