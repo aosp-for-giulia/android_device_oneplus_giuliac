@@ -277,6 +277,8 @@ internal fun DisplayScreen(
                 )
             }
 
+            Ltpo.Controls(active, action)
+
             ScreenOffBrightnessControls(action = action, dcDimming = dcDimming) { enabled ->
                 action.submit({ DcDimming.apply(context, enabled) }) { dcRevision++ }
             }

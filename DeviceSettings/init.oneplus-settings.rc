@@ -1,4 +1,8 @@
 on boot
+    # LTPO
+    chown root system /sys/kernel/oplus_display/ltpo_mode
+    chmod 0660 /sys/kernel/oplus_display/ltpo_mode
+
     # DC dimming
     chown system system /sys/kernel/oplus_display/pwm_onepulse
     chmod 0660 /sys/kernel/oplus_display/pwm_onepulse

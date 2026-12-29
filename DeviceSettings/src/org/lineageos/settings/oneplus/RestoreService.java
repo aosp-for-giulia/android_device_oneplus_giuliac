@@ -95,6 +95,7 @@ public class RestoreService extends Service {
             Saturation.restore(this);
             PulseBrightness.capSavedLevel(getContentResolver());
             AutoBrightness.restore(this);
+            Ltpo.restore(this);
         });
         if (!mKernelPending && (intent == null
                 ? SystemProperties.getBoolean("sys.boot_completed", false)

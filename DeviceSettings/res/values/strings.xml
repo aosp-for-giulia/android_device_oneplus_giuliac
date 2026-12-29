@@ -3,6 +3,15 @@
 <resources>
     <string name="device_settings_title">OnePlus Parts</string>
     <string name="device_settings_summary">Hardware controls and device utilities</string>
+    <string name="panel_rate_title">Show panel refresh rate</string>
+    <string name="panel_rate_summary">Show the last stable panel rate in the upper right corner, including on the always-on display. A dash means no stable reading is available.</string>
+    <string name="panel_rate_value" translatable="false">%1$s Hz</string>
+    <string name="ltpo_title">Adaptive refresh rate (LTPO)</string>
+    <string name="ltpo_summary">Lower the refresh rate on still screens to save power. The minimum depends on brightness.</string>
+    <string name="ltpo_unavailable">LTPO is unavailable on this display</string>
+    <string name="ltpo_all_brightness_title">Ignore brightness limits</string>
+    <string name="ltpo_all_brightness_summary">Allow LTPO to drop to 1 Hz at any brightness when idle. This may cause flicker in dim light.</string>
+    <string name="panel_refresh_title">Refresh rate</string>
     <string name="dc_dimming_title">DC dimming</string>
     <string name="dc_dimming_summary">Reduce display flicker</string>
     <string name="dc_dimming_unavailable">DC dimming is unavailable on this display</string>
@@ -38,7 +47,7 @@
     <string name="parts_ai_service_summary">Manage AI features for Camera and Photos</string>
     <string name="parts_ai_service_unavailable">Couldn’t open AI Service Engine</string>
     <string name="parts_display_labs_title">Display Labs</string>
-    <string name="parts_display_labs_summary">Auto brightness, color saturation, ambient display brightness and DC dimming</string>
+    <string name="parts_display_labs_summary">Adaptive refresh rate, brightness, color saturation and DC dimming</string>
     <string name="aod_brightness_title">Always-on display brightness</string>
     <string name="ambient_pulse_brightness_title">Ambient display brightness</string>
     <string-array name="aod_light_modes">
