@@ -44,9 +44,6 @@ PRODUCT_PACKAGES += \
     OnePlusSettings
 
 # OPlus Camera
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/aiunit.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/sysconfig/aiunit.xml
-
 $(call inherit-product-if-exists, vendor/oplus/camera/giuliac/opluscamera.mk)
 
 # Overlays

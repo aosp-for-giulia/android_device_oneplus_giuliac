@@ -42,10 +42,6 @@
     <string name="earbud_tile_add">Add earbud Quick Settings tile</string>
     <string name="earbud_tile_add_summary">Open earbud controls directly from Quick Settings</string>
     <string name="parts_system_utilities">Display &amp; sound</string>
-    <string name="parts_ai_features">AI features</string>
-    <string name="parts_ai_service_title">AI Service Engine</string>
-    <string name="parts_ai_service_summary">Manage AI features for Camera and Photos</string>
-    <string name="parts_ai_service_unavailable">Couldn’t open AI Service Engine</string>
     <string name="parts_display_labs_title">Display Labs</string>
     <string name="parts_display_labs_summary">Adaptive refresh rate, brightness, color saturation and DC dimming</string>
     <string name="aod_brightness_title">Always-on display brightness</string>
@@ -230,8 +226,8 @@
     <string name="parts_quick_controls_subtitle">Toggle core hardware features from one place</string>
     <string name="parts_features_modes_title">Apps &amp; modes</string>
     <string name="parts_features_modes_subtitle">Per-app tuning and brightness automation</string>
-    <string name="parts_connectivity_title">Connectivity &amp; AI</string>
-    <string name="parts_connectivity_subtitle">Connected OnePlus accessories and system services</string>
+    <string name="parts_connectivity_title">Connectivity</string>
+    <string name="parts_connectivity_subtitle">Connected OnePlus accessories</string>
     <string name="parts_hero_cores_badge">%1$d/%2$d cores</string>
     <string name="parts_hero_gpu_badge">GPU %1$d%%</string>
     <string name="parts_active_badge">Active</string>

@@ -20,11 +20,8 @@
 
 package org.lineageos.settings.oneplus
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.os.PowerManager
-import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -51,7 +48,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Devices
@@ -496,7 +492,8 @@ internal fun ConnectivitySection(melody: MelodySnapshot?) {
     val melodyAvailable = melody?.melodyAvailable ?: initialMelodyAvailable
     val earbuds = melody?.earbuds.orEmpty()
     val tileRows = if (melodyAvailable) 1 else 0
-    val totalRows = earbuds.size + tileRows + 1
+    val totalRows = earbuds.size + tileRows
+    if (totalRows == 0) return
     PartsSectionCard(
         title = stringResource(R.string.parts_connectivity_title),
         subtitle = stringResource(R.string.parts_connectivity_subtitle),
@@ -532,23 +529,5 @@ internal fun ConnectivitySection(melody: MelodySnapshot?) {
                 },
             )
         }
-        PartsNavRow(
-            title = stringResource(R.string.parts_ai_service_title),
-            summary = stringResource(R.string.parts_ai_service_summary),
-            index = totalRows - 1,
-            count = totalRows,
-            icon = Icons.Rounded.AutoAwesome,
-            onClick = {
-                val intent = Intent("com.oplus.setting.ai.action.SETTING_ENTRANCE")
-                    .setClassName("com.oplus.aiunit", "com.oplus.aiunit.settings.AIUnitSettingsActivity")
-                try {
-                    context.startActivity(intent)
-                } catch (_: ActivityNotFoundException) {
-                    Toast.makeText(context, R.string.parts_ai_service_unavailable, Toast.LENGTH_SHORT).show()
-                } catch (_: SecurityException) {
-                    Toast.makeText(context, R.string.parts_ai_service_unavailable, Toast.LENGTH_SHORT).show()
-                }
-            },
-        )
     }
 }
