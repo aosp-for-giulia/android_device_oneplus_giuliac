@@ -9,6 +9,9 @@
 
     <dimen name="keyguard_indication_margin_bottom">400px</dimen>
 
+    <!-- Lift the Dynamic Bar keyguard chip above the AOD readout and lockscreen charging text. -->
+    <dimen name="ax_dynamic_bar_keyguard_chip_extra_bottom_margin">45dp</dimen>
+
     <!-- Location on the screen of the center of the physical power button. This is a reasonable
     default that should be overridden by device-specific overlays. -->
     <dimen name="physical_power_button_center_screen_location_y">1130px</dimen>
